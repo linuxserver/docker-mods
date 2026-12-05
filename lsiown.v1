@@ -1,9 +1,10 @@
 #!/bin/bash
 
-# Version 1
+# Version 1.1
 # 2024-06-08 - Initial Version
+# 2026-05-01 - Don't dereference symlinks
 
-LSIOWN_SCRIPT_VER="1.20240608"
+LSIOWN_SCRIPT_VER="1.20261205"
 
 MAXDEPTH=("-maxdepth" "0")
 OPTIONS=()
@@ -27,4 +28,4 @@ fi
 
 ERROR='**** Permissions could not be set. This is probably because your volume mounts are remote or read-only. ****\n**** The app may not work properly and we will not provide support for it. ****\n'
 PATH=("${@:2}")
-/usr/bin/find "${PATH[@]}" "${MAXDEPTH[@]}" ! -xtype l \( ! -group "${GROUP}" -o ! -user "${USER}" \) -exec chown "${OPTIONS[@]}" "${USER}":"${GROUP}" {} + || printf "${ERROR}"
+/usr/bin/find "${PATH[@]}" "${MAXDEPTH[@]}" ! -xtype l \( ! -group "${GROUP}" -o ! -user "${USER}" \) -exec chown -h "${OPTIONS[@]}" "${USER}":"${GROUP}" {} + || printf '%s' "${ERROR}"
