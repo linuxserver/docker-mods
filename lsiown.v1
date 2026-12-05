@@ -4,7 +4,7 @@
 # 2024-06-08 - Initial Version
 # 2026-05-01 - Don't dereference symlinks
 
-LSIOWN_SCRIPT_VER="1.20240608"
+LSIOWN_SCRIPT_VER="1.20261205"
 
 MAXDEPTH=("-maxdepth" "0")
 OPTIONS=()
