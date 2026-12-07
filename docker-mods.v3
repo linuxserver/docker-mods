@@ -5,7 +5,7 @@
 
 # Version 3
 # 2022-09-25 - Initial Release
-MOD_SCRIPT_VER="3.20250825"
+MOD_SCRIPT_VER="3.20261207"
 
 # Define custom folder paths
 SCRIPTS_DIR="/custom-cont-init.d"
@@ -364,7 +364,7 @@ run_mods() {
         write_mod_info "Adding ${DOCKER_MOD} to container"
         # If we're using lscr try and get the manifest from ghcr, if it fails re-request a token from Docker Hub
         if [[ "${REGISTRY}" == "lscr.io" ]]; then
-            if [[ -n $(curl --user-agent "${MOD_UA}" -sLH "Authorization: Bearer ${TOKEN}" "${MANIFEST_URL}/${TAG:-${TAGSHA}}" | jq -r '.errors' >/dev/null 2>&1) ]]; then
+            if [[ -n $(curl --user-agent "${MOD_UA}" -sLH "Authorization: Bearer ${TOKEN}" "${MANIFEST_URL}/${TAG:-${TAGSHA}}" | jq -r '.errors //empty') ]]; then
                 write_mod_debug "Couldn't fetch manifest from ghcr.io, trying docker.io"
                 AUTH_URL="https://auth.docker.io/token?service=registry.docker.io&scope=repository:${ENDPOINT}:pull"
                 TOKEN="$(
@@ -450,12 +450,16 @@ run_mods() {
             write_mod_info "Installing ${DOCKER_MOD}"
             mkdir -p /tmp/mod
             tar xzf "/modcache/${FILENAME}.tar.xz" -C /tmp/mod
-            # Remove any v2 mod elements as they're no longer supported
-            if [[ -d /tmp/mod/etc/cont-init.d ]]; then
-                rm -rf /tmp/mod/etc/cont-init.d
-            fi
-            if [[ -d /tmp/mod/etc/services.d ]]; then
-                rm -rf /tmp/mod/etc/services.d
+            # Migrate any user bundles for s6 3.2.3.1+
+            if [[ -d "/etc/s6-overlay/user-bundles.d" ]]; then
+                write_mod_debug "New user bundle layout, migrating"
+                mkdir -p "/tmp/mod/etc/s6-overlay/user-bundles.d/"
+                if [[ -d "/tmp/mod/etc/s6-overlay/s6-rc.d/user" ]]; then
+                    mv -t "/tmp/mod/etc/s6-overlay/user-bundles.d/" "/tmp/mod/etc/s6-overlay/s6-rc.d/user"
+                fi
+                if [[ -d "/tmp/mod/etc/s6-overlay/s6-rc.d/user2" ]]; then
+                    mv -t "/tmp/mod/etc/s6-overlay/user-bundles.d/" "/tmp/mod/etc/s6-overlay/s6-rc.d/user2"
+                fi
             fi
             # Rationalise fds
             if [[ ! -f "/tmp/mod/fd-static" ]]; then
@@ -498,12 +502,16 @@ run_mods_local() {
                 write_mod_info "Installing ${DOCKER_MOD} from /mods/${DOCKER_MOD}.tar"
                 mkdir -p "/tmp/mod/${DOCKER_MOD}"
                 tar xf "/mods/${DOCKER_MOD}.tar" -C "/tmp/mod/${DOCKER_MOD}"
-                # Remove any v2 mod elements as they're no longer supported
-                if [[ -d "/tmp/mod/${DOCKER_MOD}/etc/cont-init.d" ]]; then
-                    rm -rf "/tmp/mod/${DOCKER_MOD}/etc/cont-init.d"
-                fi
-                if [[ -d "/tmp/mod/${DOCKER_MOD}/etc/services.d" ]]; then
-                    rm -rf "/tmp/mod/${DOCKER_MOD}/etc/services.d"
+                # Migrate any user bundles for s6 3.2.3.1+
+                if [[ -d "/etc/s6-overlay/user-bundles.d" ]]; then
+                    write_mod_debug "New user bundle layout, migrating"
+                    mkdir -p "/tmp/mod/${DOCKER_MOD}/etc/s6-overlay/user-bundles.d/"
+                    if [[ -d "/tmp/mod/${DOCKER_MOD}/etc/s6-overlay/s6-rc.d/user" ]]; then
+                        mv -t "/tmp/mod/${DOCKER_MOD}/etc/s6-overlay/user-bundles.d/" "/tmp/mod/etc/s6-overlay/s6-rc.d/user"
+                    fi
+                    if [[ -d "/tmp/mod/${DOCKER_MOD}/etc/s6-overlay/s6-rc.d/user2" ]]; then
+                        mv -t "/tmp/mod/${DOCKER_MOD}/etc/s6-overlay/user-bundles.d/" "/tmp/mod/etc/s6-overlay/s6-rc.d/user2"
+                    fi
                 fi
                 shopt -s dotglob
                 cp -R "/tmp/mod/${DOCKER_MOD}"/* /
@@ -524,12 +532,16 @@ run_mods_local() {
                 write_mod_info "Installing ${DOCKER_MOD} from /mods/${DOCKER_MOD}/"
                 mkdir -p "/tmp/mod/${DOCKER_MOD}"
                 cp -R "/mods/${DOCKER_MOD}" "/tmp/mod/"
-                # Remove any v2 mod elements as they're no longer supported
-                if [[ -d "/tmp/mod/${DOCKER_MOD}/etc/cont-init.d" ]]; then
-                    rm -rf "/tmp/mod/${DOCKER_MOD}/etc/cont-init.d"
-                fi
-                if [[ -d "/tmp/mod/${DOCKER_MOD}/etc/services.d" ]]; then
-                    rm -rf "/tmp/mod/${DOCKER_MOD}/etc/services.d"
+                # Migrate any user bundles for s6 3.2.3.1+
+                if [[ -d "/etc/s6-overlay/user-bundles.d" ]]; then
+                    write_mod_debug "New user bundle layout, migrating"
+                    mkdir -p "/tmp/mod/${DOCKER_MOD}/etc/s6-overlay/user-bundles.d/"
+                    if [[ -d "/tmp/mod/${DOCKER_MOD}/etc/s6-overlay/s6-rc.d/user" ]]; then
+                        mv -t "/tmp/mod/${DOCKER_MOD}/etc/s6-overlay/user-bundles.d/" "/tmp/mod/etc/s6-overlay/s6-rc.d/user"
+                    fi
+                    if [[ -d "/tmp/mod/${DOCKER_MOD}/etc/s6-overlay/s6-rc.d/user2" ]]; then
+                        mv -t "/tmp/mod/${DOCKER_MOD}/etc/s6-overlay/user-bundles.d/" "/tmp/mod/etc/s6-overlay/s6-rc.d/user2"
+                    fi
                 fi
                 shopt -s dotglob
                 cp -R "/tmp/mod/${DOCKER_MOD}"/* /
