@@ -5,7 +5,7 @@
 
 # Version 3
 # 2022-09-25 - Initial Release
-MOD_SCRIPT_VER="3.20261216"
+MOD_SCRIPT_VER="3.20261217"
 
 # Define custom folder paths
 SCRIPTS_DIR="/custom-cont-init.d"
@@ -66,6 +66,9 @@ echo "╔═══════════════════════�
 }
 
 process_custom_services() {
+    if [[ -d "/etc/s6-overlay/user-bundles.d" ]]; then
+        USER_BUNDLE_PATH='/etc/s6-overlay/user-bundles.d/user/contents.d'
+    fi
     # Remove all existing custom services before continuing to ensure
     # we aren't running anything the user may have removed
     if [[ -n "$(/bin/ls -A /etc/s6-overlay/s6-rc.d/custom-svc-* 2>/dev/null)" ]]; then
@@ -454,7 +457,6 @@ run_mods() {
             # Migrate any user bundles for s6 3.2.3.1+
             if [[ -d "/etc/s6-overlay/user-bundles.d" ]]; then
                 write_mod_debug "New user bundle layout, migrating"
-                USER_BUNDLE_PATH='/etc/s6-overlay/user-bundles.d/user/contents.d'
                 mkdir -p "/tmp/mod/etc/s6-overlay/user-bundles.d/"
                 if [[ -d "/tmp/mod/etc/s6-overlay/s6-rc.d/user" ]]; then
                     mv -t "/tmp/mod/etc/s6-overlay/user-bundles.d/" "/tmp/mod/etc/s6-overlay/s6-rc.d/user"
