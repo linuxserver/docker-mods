@@ -1,5 +1,6 @@
 import requests
 from uptime_kuma_api.api import UptimeKumaApi, MonitorType
+from uptime_kuma_api.exceptions import UptimeKumaException
 from auto_uptime_kuma.log import Log
 from auto_uptime_kuma.config_service import ConfigService
 
@@ -25,16 +26,23 @@ class UptimeKumaService:
         self.config_service = config_service
 
     def connect(self, url, username, password):
-        response = requests.get(url, allow_redirects=True, timeout=5)
-        if response.status_code != 200:
+        try:
+            response = requests.get(url, allow_redirects=True, timeout=5)
+            if response.status_code != 200:
+                Log.info(
+                    f"Unable to connect to UptimeKuma at '{url}' (Status code: {response.status_code})."
+                    " Please check if the host is running."
+                )
+                return False
+
+            self.api = UptimeKumaApi(url)
+            self.api.login(username, password)
+        except (requests.exceptions.RequestException, UptimeKumaException) as e:
             Log.info(
-                f"Unable to connect to UptimeKuma at '{url}' (Status code: {response.status_code})."
-                " Please check if the host is running."
+                f"Unable to connect to UptimeKuma at '{url}' ({e})."
+                " Please check the URL and credentials. Skipping..."
             )
             return False
-
-        self.api = UptimeKumaApi(url)
-        self.api.login(username, password)
 
         return True
 

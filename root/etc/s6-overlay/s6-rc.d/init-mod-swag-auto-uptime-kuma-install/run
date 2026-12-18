@@ -13,4 +13,4 @@ if [ -e "$scriptPath" ] && [ ! -x "$scriptPath" ]; then
     chmod +x "$scriptPath"
 fi
 
-python3 $scriptPath
+python3 $scriptPath || echo "[mod-auto-uptime-kuma] Script failed (exit code $?), skipping so the container can start..."
