@@ -17,10 +17,20 @@ def _get_f2b_data(db_path):
         LEFT JOIN bips ON jails.name=bips.jail
         GROUP BY jails.name
         """).fetchall()
+    current_bans = {}
+    for jail, ip in cur.execute("""
+        SELECT jail, ip
+        FROM bips
+        WHERE bantime <= -1 OR timeofban + bantime > CAST(strftime('%s', 'now') AS INTEGER)
+        ORDER BY timeofban DESC
+        """):
+        current_bans.setdefault(jail, []).append(ip)
     con.close()
     return [{
         "name": name,
         "bans": bans,
+        "current_bans": len(current_bans.get(name, [])),
+        "current_ips": current_bans.get(name, []),
         "last_ban": last_ban,
         "data": json.dumps(json.loads(data), indent=4, sort_keys=True) if data else None
     } for (name, bans, last_ban, data) in results]

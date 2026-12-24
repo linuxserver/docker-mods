@@ -19,6 +19,10 @@
                 .left-text {
                     text-align: left;
                 }
+                .ip-list {
+                    max-height: 100px;
+                    overflow-y: auto;
+                }
                 td {
                     padding-right: 20px;
                 }
@@ -133,6 +137,9 @@
             $tr_class = ($index % 2 == 0) ? 'shaded' : '';
             $data = ($jail["data"]) ? ' <i title="'.htmlspecialchars($jail["data"]).'" class="fas fa-info-circle"></i>' : '';
             $status .= '<tr class="'.$tr_class.'"><td class="left-text"><span class="status-text">'.$jail["name"].'</span></td>';
+            $current_ips = implode('<br>', array_map('htmlspecialchars', $jail["current_ips"]));
+            $status .= '<td><span class="status-text">'.$jail["current_bans"].'</span></td>';
+            $status .= '<td class="left-text"><div class="status-text ip-list">'.$current_ips.'</div></td>';
             $status .= '<td><span class="status-text">'.$jail["bans"].'</span></td>';
             $status .= '<td><span class="status-text">'.$jail["last_ban"].'</span>'.$data.'</td></tr>';
             $index++;
@@ -145,6 +152,8 @@
                         <thead>
                             <tr>
                                 <td><h3>Jail</h3></td>
+                                <td><h3>Current</h3></td>
+                                <td><h3>Current IPs</h3></td>
                                 <td><h3>Bans</h3></td>
                                 <td><h3>Last</h3></td>
                             </tr>
@@ -323,8 +332,10 @@
         $output = shell_exec("if test -f /lsiopy/bin/python3; then /lsiopy/bin/python3 /dashboard/swag-f2b.py; else python3 /dashboard/swag-f2b.py; fi");
         $jails = json_decode($output, true);
         $banned = 0;
+        $banned_current = 0;
         foreach($jails as $jail){
             $banned = $banned + $jail["bans"];
+            $banned_current = $banned_current + $jail["current_bans"];
         }
 
         $output = shell_exec("if test -f /lsiopy/bin/python3; then /lsiopy/bin/python3 /dashboard/swag-proxies.py fast; else python3 /dashboard/swag-proxies.py fast; fi");
@@ -348,7 +359,7 @@
             }
         }
 
-        return array("proxied" => "$proxied", "auth" => "$auth", "outdated" => "$outdated", "banned" => "$banned");
+        return array("proxied" => "$proxied", "auth" => "$auth", "outdated" => "$outdated", "banned" => "$banned", "banned_current" => "$banned_current");
     }
 
     $stats = (isset($_GET['stats']) && $_GET['stats'] == 'true') ? true : false;
