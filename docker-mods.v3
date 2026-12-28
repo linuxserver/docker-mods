@@ -5,7 +5,7 @@
 
 # Version 3
 # 2022-09-25 - Initial Release
-MOD_SCRIPT_VER="3.20261217"
+MOD_SCRIPT_VER="3.20261228"
 
 # Define custom folder paths
 SCRIPTS_DIR="/custom-cont-init.d"
@@ -377,6 +377,11 @@ run_mods() {
                         "${AUTH_URL}" |
                         jq -r '.token'
                 )"
+                REGISTRY="registry-1.docker.io"
+                MANIFEST_URL="https://${REGISTRY}/v2/${ENDPOINT}/manifests"
+                BLOB_URL="https://${REGISTRY}/v2/${ENDPOINT}/blobs/"
+                MOD_UA="Mozilla/5.0 (Linux $(uname -m)) linuxserver.io ${REGISTRY}/${ENDPOINT}${TAG:+:${TAG}}${TAGSHA:+@${TAGSHA}}"
+                write_mod_debug "Using ${MANIFEST_URL} to fetch mod"
             fi
         fi
         if [[ -n "${AUTH_URL}" ]]; then
