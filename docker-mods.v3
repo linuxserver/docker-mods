@@ -5,7 +5,7 @@
 
 # Version 3
 # 2022-09-25 - Initial Release
-MOD_SCRIPT_VER="3.20261228"
+MOD_SCRIPT_VER="3.20261229"
 
 # Define custom folder paths
 SCRIPTS_DIR="/custom-cont-init.d"
@@ -368,7 +368,8 @@ run_mods() {
         write_mod_info "Adding ${DOCKER_MOD} to container"
         # If we're using lscr try and get the manifest from ghcr, if it fails re-request a token from Docker Hub
         if [[ "${REGISTRY}" == "lscr.io" ]]; then
-            if [[ -n $(curl --user-agent "${MOD_UA}" -sLH "Authorization: Bearer ${TOKEN}" "${MANIFEST_URL}/${TAG:-${TAGSHA}}" | jq -r '.errors //empty') ]]; then
+            if [[ -n $(curl --user-agent "${MOD_UA}" -sL --header "Authorization: Bearer ${TOKEN}" --header "Accept: application/vnd.docker.distribution.manifest.v2+json" \
+              --header "Accept: application/vnd.oci.image.index.v1+json" "${MANIFEST_URL}/${TAG:-${TAGSHA}}" | jq -r '.errors //empty') ]]; then
                 write_mod_debug "Couldn't fetch manifest from ghcr.io, trying docker.io"
                 AUTH_URL="https://auth.docker.io/token?service=registry.docker.io&scope=repository:${ENDPOINT}:pull"
                 TOKEN="$(
@@ -381,7 +382,7 @@ run_mods() {
                 MANIFEST_URL="https://${REGISTRY}/v2/${ENDPOINT}/manifests"
                 BLOB_URL="https://${REGISTRY}/v2/${ENDPOINT}/blobs/"
                 MOD_UA="Mozilla/5.0 (Linux $(uname -m)) linuxserver.io ${REGISTRY}/${ENDPOINT}${TAG:+:${TAG}}${TAGSHA:+@${TAGSHA}}"
-                write_mod_debug "Using ${MANIFEST_URL} to fetch mod"
+                write_mod_debug "Using ${MANIFEST_URL} to fetch mod blob"
             fi
         fi
         if [[ -n "${AUTH_URL}" ]]; then
