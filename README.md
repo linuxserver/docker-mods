@@ -4,6 +4,7 @@ This mod gives SWAG the ability to start containers on-demand when accessed thro
 
 ## Setup:
 - In SWAG's docker arguments, set an environment variable `DOCKER_MODS=linuxserver/mods:swag-ondemand` and either add a volume mapping for `/var/run/docker.sock:/var/run/docker.sock:ro`, or set an environment var `DOCKER_HOST=remoteaddress` (read the security considerations below).
+  - The mod runs as the `abc` user, which usually can't access a mapped `docker.sock`. Either use the socket proxy described below with `DOCKER_HOST` (recommended), or also add the universal docker mod, which adds `abc` to the socket's group: `DOCKER_MODS=linuxserver/mods:swag-ondemand|linuxserver/mods:universal-docker`. Without access the mod doesn't log an error; `ondemand.log` just stops after `Starting HealthcheckThread with a pool of 1 workers.`
 - Add the label `swag_ondemand=enable` to on-demand containers.
     ```yaml
     somecontainer:
