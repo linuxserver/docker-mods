@@ -2,6 +2,7 @@
 
 These files are used by Linuxserver build processes to handle mods in our images. Not for end-user consumption.
 
+* **31.12.26:** - Handle user bundle migration.
 * **07.12.26:** - Remove legacy v2 mod cleanup.
 * **31.12.24:** - Support pulling mods using manifest hash.
 * **22.12.24:** - Add modcache support.
