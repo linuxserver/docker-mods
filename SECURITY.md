@@ -6,8 +6,8 @@ Only the latest major and minor version are supported.
 
 | Version | Supported          |
 | ------- | ------------------ |
-| 3.1.x   | :heavy_check_mark: |
-| < 3.1   | :x:                |
+| 4.0.x   | :heavy_check_mark: |
+| < 4.0   | :x:                |
 
 ## Reporting a Vulnerability
 

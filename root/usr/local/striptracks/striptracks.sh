@@ -18,6 +18,8 @@
 #   mkvpropedit
 #  From jq:
 #   jq
+#  From sqlite3:
+#   sqlite3
 #  Generally always available:
 #   sed
 #   awk
@@ -109,6 +111,7 @@ Source and full documentation:
 Usage:
   $striptracks_script [{-a|--audio} <audio_languages>[{+|-}modifiers][=name] [{-s|--subs} <subtitle_languages>[{+|-}modifiers][=name]] [{-f|--file} <video_file>]]
       [--reorder]
+      [--flags-from-names]
       [--disable-recycle]
       [--skip-profile <profile_name>]...
       [--set-default-audio <audio_languages>[{+|-}modifiers][=name]]
@@ -148,6 +151,13 @@ Options and Arguments:
                   Reorder audio and subtitles tracks to match the language code order specified in the
                   <audio_languages> and <subtitle_languages> arguments.
 
+      --flags-from-names
+                  Also treat a flag as set when the track name says so, even if the flag itself is not set.
+                  Recognizes \"Forced\" (subtitles only), \"SDH\", \"Hearing Impaired\", \"Visually Impaired\",
+                  \"Audio Description\", \"Descriptive Audio\", and \"Commentary\".
+                  Affects track selection, reordering, and default tracks.
+                  Flags in the output file are not changed.
+
       --disable-recycle
                   Disable recycle bin use, even if configured in Radarr/Sonarr
 
@@ -176,7 +186,7 @@ Options and Arguments:
                   [default: /config/config.xml]
 
       --database <database_file>
-                  Radarr/Sonarr SQlite database file
+                  Radarr/Sonarr SQLite database file
                   [default: /config/radarr.db or /config/sonarr.db]
 
   -p, --priority idle|low|medium|high
@@ -206,9 +216,17 @@ When <audio_languages> and <subtitle_languages> are omitted the script detects t
 languages configured in the Radarr or Sonarr profile. When used on the command line, they override
 the detected codes.  They are also accepted as positional parameters for backwards compatibility.
 
-Language modifiers are prefixed with plus \`+\` or minus \`-\` and may be \`f\` or \`d\` which
-selects tracks with or without Forced or Default flags set respectively, or a number which specifies
-the maximum tracks to keep.
+Language modifiers are prefixed with plus \`+\` or minus \`-\` which selects tracks with or without
+the flag set respectively, and may be one or more of:
+  f   Forced
+  d   Default
+  h   Hearing impaired
+  v   Visual impaired
+  t   Text descriptions
+  o   Original language
+  c   Commentary
+or a number which specifies the maximum tracks to keep. Multiple modifiers may be specified and all
+must match to select a track.
 
 The name string is used as a case-insensitive match against the track name.
 
@@ -244,7 +262,7 @@ Examples:
                   # Enable debugging level 1, keeping English, Korean, and
                   # Japanese audio, and English and Spanish subtitles
 
-  $striptracks_script -f \"/movies/path/Finding Nemo (2003).mkv\" -a :eng:und -s :eng
+  $striptracks_script --file \"/movies/path/Finding Nemo (2003).mkv\" -a :eng:und -s :eng
                   # Batch Mode
                   # Keep English and Unknown audio and English subtitles,
                   # processing the video specified
@@ -259,6 +277,11 @@ Examples:
                   # Set the first Original language audio track, and if not found, the first English audio track, as default
                   # Set the first non-forced English subtitles tracks as default
                   # Force delete the original video after remuxing
+
+  $striptracks_script --subs :eng-f:eng --reorder --flags-from-names
+                  # Detect audio to keep, keep all English subtitles
+                  # Reorder the tracks so all forced subtitles tracks are placed after the regular subtitles.
+                  # Treat the forced flag as set when the track name contains \"Forced\"
 "
   echo "$usage"
 }
@@ -276,7 +299,7 @@ function initialize_variables {
   export striptracks_nice="ionice -c 2 -n 4 nice -n 10"
   # If this were defined directly in Radarr or Sonarr this would not be needed here
   # shellcheck disable=SC2089
-  export striptracks_isocodemap='{"languages":[{"language":{"name":"Afrikaans","iso639-2":["afr"]}},{"language":{"name":"Albanian","iso639-2":["sqi","alb"]}},{"language":{"name":"Any","iso639-2":["any"]}},{"language":{"name":"Arabic","iso639-2":["ara"]}},{"language":{"name":"Bengali","iso639-2":["ben"]}},{"language":{"name":"Bosnian","iso639-2":["bos"]}},{"language":{"name":"Bulgarian","iso639-2":["bul"]}},{"language":{"name":"Catalan","iso639-2":["cat"]}},{"language":{"name":"Chinese","iso639-2":["zho","chi"]}},{"language":{"name":"Croatian","iso639-2":["hrv"]}},{"language":{"name":"Czech","iso639-2":["ces","cze"]}},{"language":{"name":"Danish","iso639-2":["dan"]}},{"language":{"name":"Dutch","iso639-2":["nld","dut"]}},{"language":{"name":"English","iso639-2":["eng"]}},{"language":{"name":"Estonian","iso639-2":["est"]}},{"language":{"name":"Finnish","iso639-2":["fin"]}},{"language":{"name":"Flemish","iso639-2":["nld","dut"]}},{"language":{"name":"French","iso639-2":["fra","fre"]}},{"language":{"name":"Georgian","iso639-2":["kat","geo"]}},{"language":{"name":"German","iso639-2":["deu","ger"]}},{"language":{"name":"Greek","iso639-2":["ell","gre"]}},{"language":{"name":"Hebrew","iso639-2":["heb"]}},{"language":{"name":"Hindi","iso639-2":["hin"]}},{"language":{"name":"Hungarian","iso639-2":["hun"]}},{"language":{"name":"Icelandic","iso639-2":["isl","ice"]}},{"language":{"name":"Indonesian","iso639-2":["ind"]}},{"language":{"name":"Italian","iso639-2":["ita"]}},{"language":{"name":"Japanese","iso639-2":["jpn"]}},{"language":{"name":"Kannada","iso639-2":["kan"]}},{"language":{"name":"Korean","iso639-2":["kor"]}},{"language":{"name":"Latvian","iso639-2":["lav"]}},{"language":{"name":"Lithuanian","iso639-2":["lit"]}},{"language":{"name":"Macedonian","iso639-2":["mac","mkd"]}},{"language":{"name":"Malayalam","iso639-2":["mal"]}},{"language":{"name":"Marathi","iso639-2":["mar"]}},{"language":{"name":"Mongolian","iso639-2":["mon"]}},{"language":{"name":"Norwegian","iso639-2":["nno","nob","nor"]}},{"language":{"name":"Persian","iso639-2":["fas","per"]}},{"language":{"name":"Polish","iso639-2":["pol"]}},{"language":{"name":"Portuguese","iso639-2":["por"]}},{"language":{"name":"Portuguese (Brazil)","iso639-2":["por"]}},{"language":{"name":"Romanian","iso639-2":["rum","ron"]}},{"language":{"name":"Romansh","iso639-2":["roh"]}},{"language":{"name":"Russian","iso639-2":["rus"]}},{"language":{"name":"Serbian","iso639-2":["srp"]}},{"language":{"name":"Slovak","iso639-2":["slk","slo"]}},{"language":{"name":"Slovenian","iso639-2":["slv"]}},{"language":{"name":"Spanish","iso639-2":["spa"]}},{"language":{"name":"Spanish (Latino)","iso639-2":["spa"]}},{"language":{"name":"Swedish","iso639-2":["swe"]}},{"language":{"name":"Tagalog","iso639-2":["tgl"]}},{"language":{"name":"Tamil","iso639-2":["tam"]}},{"language":{"name":"Telugu","iso639-2":["tel"]}},{"language":{"name":"Thai","iso639-2":["tha"]}},{"language":{"name":"Turkish","iso639-2":["tur"]}},{"language":{"name":"Ukrainian","iso639-2":["ukr"]}},{"language":{"name":"Unknown","iso639-2":["und"]}},{"language":{"name":"Urdu","iso639-2":["urd"]}},{"language":{"name":"Vietnamese","iso639-2":["vie"]}}]}'
+  export striptracks_isocodemap='{"languages":[{"language":{"name":"Afrikaans","iso639-2":["afr"]}},{"language":{"name":"Albanian","iso639-2":["sqi","alb"]}},{"language":{"name":"Any","iso639-2":["any"]}},{"language":{"name":"Arabic","iso639-2":["ara"]}},{"language":{"name":"Bengali","iso639-2":["ben"]}},{"language":{"name":"Bosnian","iso639-2":["bos"]}},{"language":{"name":"Bulgarian","iso639-2":["bul"]}},{"language":{"name":"Catalan","iso639-2":["cat"]}},{"language":{"name":"Chinese","iso639-2":["zho","chi"]}},{"language":{"name":"Croatian","iso639-2":["hrv"]}},{"language":{"name":"Czech","iso639-2":["ces","cze"]}},{"language":{"name":"Danish","iso639-2":["dan"]}},{"language":{"name":"Dutch","iso639-2":["nld","dut"]}},{"language":{"name":"English","iso639-2":["eng"]}},{"language":{"name":"Estonian","iso639-2":["est"]}},{"language":{"name":"Finnish","iso639-2":["fin"]}},{"language":{"name":"Flemish","iso639-2":["nld","dut"]}},{"language":{"name":"French","iso639-2":["fra","fre"]}},{"language":{"name":"Georgian","iso639-2":["kat","geo"]}},{"language":{"name":"German","iso639-2":["deu","ger"]}},{"language":{"name":"Greek","iso639-2":["ell","gre"]}},{"language":{"name":"Hebrew","iso639-2":["heb"]}},{"language":{"name":"Hindi","iso639-2":["hin"]}},{"language":{"name":"Hungarian","iso639-2":["hun"]}},{"language":{"name":"Icelandic","iso639-2":["isl","ice"]}},{"language":{"name":"Indonesian","iso639-2":["ind"]}},{"language":{"name":"Italian","iso639-2":["ita"]}},{"language":{"name":"Irish","iso639-2":["gle"]}},{"language":{"name":"Japanese","iso639-2":["jpn"]}},{"language":{"name":"Kannada","iso639-2":["kan"]}},{"language":{"name":"Korean","iso639-2":["kor"]}},{"language":{"name":"Latvian","iso639-2":["lav"]}},{"language":{"name":"Lithuanian","iso639-2":["lit"]}},{"language":{"name":"Macedonian","iso639-2":["mac","mkd"]}},{"language":{"name":"Malayalam","iso639-2":["mal"]}},{"language":{"name":"Marathi","iso639-2":["mar"]}},{"language":{"name":"Mongolian","iso639-2":["mon"]}},{"language":{"name":"Norwegian","iso639-2":["nno","nob","nor"]}},{"language":{"name":"Persian","iso639-2":["fas","per"]}},{"language":{"name":"Polish","iso639-2":["pol"]}},{"language":{"name":"Portuguese","iso639-2":["por"]}},{"language":{"name":"Portuguese (Brazil)","iso639-2":["por"]}},{"language":{"name":"Romanian","iso639-2":["rum","ron"]}},{"language":{"name":"Romansh","iso639-2":["roh"]}},{"language":{"name":"Russian","iso639-2":["rus"]}},{"language":{"name":"Serbian","iso639-2":["srp"]}},{"language":{"name":"Slovak","iso639-2":["slk","slo"]}},{"language":{"name":"Slovenian","iso639-2":["slv"]}},{"language":{"name":"Spanish","iso639-2":["spa"]}},{"language":{"name":"Spanish (Latino)","iso639-2":["spa"]}},{"language":{"name":"Swedish","iso639-2":["swe"]}},{"language":{"name":"Tagalog","iso639-2":["tgl"]}},{"language":{"name":"Tamil","iso639-2":["tam"]}},{"language":{"name":"Telugu","iso639-2":["tel"]}},{"language":{"name":"Thai","iso639-2":["tha"]}},{"language":{"name":"Turkish","iso639-2":["tur"]}},{"language":{"name":"Ukrainian","iso639-2":["ukr"]}},{"language":{"name":"Unknown","iso639-2":["und"]}},{"language":{"name":"Urdu","iso639-2":["urd"]}},{"language":{"name":"Vietnamese","iso639-2":["vie"]}}]}'
   # Default to Custom Script mode. Possible modes: "Batch", "Import", "Custom Script"
   export striptracks_mode="Custom Script"
   # Presence of '*_eventtype' variable sets script type when in Custom Script mode: "radarr", "sonarr"
@@ -482,7 +505,7 @@ function process_command_line {
         shift 2
       ;;
       --database )
-        # *arr SQlite database file
+        # *arr SQLite database file
         if [ -z "$2" ] || [ ${2:0:1} = "-" ]; then
           echo_ansi "Error|Invalid option: $1 requires an argument." >&2
           usage
@@ -514,6 +537,11 @@ function process_command_line {
       --reorder )
         # Reorder audio and subtitles tracks (see issue #92)
         export striptracks_reorder="true"
+        shift
+      ;;
+      --flags-from-names )
+        # Infer track flags from track names (see PR #131)
+        export striptracks_flags_from_names="true"
         shift
       ;;
       --disable-recycle )
@@ -1068,11 +1096,28 @@ function process_org_code {
     fi
     striptracks_checked_org_compat=$((striptracks_checked_org_compat + 1))
 
-    # Log debug message if applicable
-    [ $striptracks_debug -ge 1 ] && echo "Debug|${var_name} argument ':org' specified. Changing '${!var_name}' to '${!var_name//:org/${striptracks_originalLangCode}}'" | log
+    # Replace :org with the original language code(s)
+    # Some languages have more than one ISO code (e.g. ':rum:ron'), so any modifiers and name match must be copied to each of them (see issue #136)
+    # Example: ':org-h:eng' becomes ':rum-h:ron-h:eng'
+    local -a lang_tokens org_codes
+    local lang_token org_code
+    local expanded_codes=""
+    IFS=: read -ra lang_tokens <<< "${!var_name#:}"
+    IFS=: read -ra org_codes <<< "${striptracks_originalLangCode#:}"
+    for lang_token in "${lang_tokens[@]}"; do
+      if [[ "$lang_token" == org* ]]; then
+        for org_code in "${org_codes[@]}"; do
+          expanded_codes+=":${org_code}${lang_token#org}"
+        done
+      else
+        expanded_codes+=":${lang_token}"
+      fi
+    done
 
-    # Replace :org with the original language code
-    declare -g "$var_name=${!var_name//:org/${striptracks_originalLangCode}}"
+    # Log debug message if applicable
+    [ $striptracks_debug -ge 1 ] && echo "Debug|${var_name} argument ':org' specified. Changing '${!var_name}' to '${expanded_codes}'" | log
+
+    declare -g "$var_name=${expanded_codes}"
   fi
 }
 function end_script {
@@ -1793,8 +1838,10 @@ function parse_language_codes_to_json {
   # Unified parser for language code strings for track selection
   # Input: colon-separated codes, each code: :lang[+|-][modifiers][=match]...
   # Output: JSON array of objects, order matches input
-  # Modifiers can be f (forced), d (default), and/or a number (limit of tracks to keep; -1 means all) (see issues #82 and #86)
-  # Substring matching when = is used (see issue #86)
+  # Modifiers can be f (forced), d (default), h (hearing impaired), v (visual impaired), t (text descriptions), o (original), c (commentary),
+  # and/or a number (limit of tracks to keep; -1 in the JSON means all) (see issues #82, #86, and #132)
+  # Substring matching when = is used (see issue #111)
+  # A track must match the language, the name, and all modifiers of a code (see get_track_matches_filter)
 
   # Example input: :eng+f="Director's Commentary":spa-d
   # Example output: [{"lang":"eng","limit":-1,"mods":[{"forced":true}],"match":"Director's Commentary"},{"lang":"spa","limit":-1,"mods":[],"match":null}]
@@ -1845,29 +1892,11 @@ function parse_language_codes_to_json {
           -1
         end) as $limit |
         
-        # Build mods array based on modifiers present
+        # Build mods array based on modifiers present. A minus polarity means the flag must not be set.
         (
-          [] |
-          # Add forced modifier if f is present
-          if ($pm2.mods_raw | contains("f")) then
-            if ($pm2.polarity == "-") then
-              . + [{"forced": false}]
-            else
-              . + [{"forced": true}]
-            end
-          else
-            .
-          end |
-          # Add default modifier if d is present
-          if ($pm2.mods_raw | contains("d")) then
-            if ($pm2.polarity == "-") then
-              . + [{"default": false}]
-            else
-              . + [{"default": true}]
-            end
-          else
-            .
-          end
+          {"f": "forced", "d": "default", "h": "hearing_impaired", "v": "visual_impaired", "t": "text_descriptions", "o": "original", "c": "commentary"} |
+          to_entries |
+          map(select(.key as $letter | $pm2.mods_raw | contains($letter)) | {(.value): ($pm2.polarity != "-")})
         ) as $mods |
         
         # Build output object
@@ -1886,58 +1915,97 @@ function parse_language_codes_to_json {
     end
   '
 }
+function get_track_matches_filter {
+  # Output the jq function shared by all track matching logic (selection, reordering, and default track)
+  # jq input: track object with language, name, and one key per modifier (forced, default, hearing_impaired, etc.)
+  # jq argument: one rule object from parse_language_codes_to_json
+  # The language, the name, and every modifier must all match (logical AND). A missing flag is the same as false.
+  # NOTE: The rule limit is not evaluated here
+
+  # shellcheck disable=SC2016
+  echo '
+    def track_matches($rule):
+      . as $track |
+      ($rule.lang == "any" or $rule.lang == $track.language) and
+      # Case-insensitive substring match. A null match string matches every track.
+      (($track.name // "") | ascii_downcase | contains(($rule.match // "") | ascii_downcase)) and
+      all($rule.mods[] | to_entries[]; .value == ($track[.key] == true));
+  '
+}
 function process_mkvmerge_json {
   # Process JSON data from MKVmerge; track selection logic
-  # Use unified shell parser and convert into the rules structure jq expects
+  # Uses parsed language rules from unified shell parser
   local audio_rules_json
   local subs_rules_json
   audio_rules_json=$(parse_language_codes_to_json "$striptracks_audiokeep" "audio")
   subs_rules_json=$(parse_language_codes_to_json "$striptracks_subskeep" "subtitles")
+  # Only infer flags from track names when requested
+  local flags_from_names="false"
+  [ "$striptracks_flags_from_names" = "true" ] && flags_from_names="true"
 
   export striptracks_json_processed=$(echo "$striptracks_json" | jq -jcM --argjson AudioRulesJSON "$audio_rules_json" \
-    --argjson SubsRulesJSON "$subs_rules_json" '
-    # Convert JSON rules array (from parse_language_codes_to_json) into rules objects
-    # Build rules object with languages, forced_languages and default_languages legacy maps
-    # Yes, this is cheating, but it saves me from completely rewriting the logic today. The rules objects have three maps: languages, forced_languages, and default_languages.
-    def parse_to_rules(arr):
-      (arr | map({lang, limit, mods})) as $lang_code |
-      { languages: ($lang_code | map(select(.mods == []) | {(.lang): .limit}) | add // {}),
-        forced_languages: ($lang_code | map(select(.mods[]? | .forced) | {(.lang): (.limit // -1)}) | add // {}),
-        default_languages: ($lang_code | map(select(.mods[]? | .default) | {(.lang): (.limit // -1)}) | add // {}),
-        not_forced_languages: ($lang_code | map(select(.mods[]? | .forced == false) | {(.lang): (.limit // -1)}) | add // {}),
-        not_default_languages: ($lang_code | map(select(.mods[]? | .default == false) | {(.lang): (.limit // -1)}) | add // {})
-      };
+    --argjson SubsRulesJSON "$subs_rules_json" --argjson FlagsFromNames "$flags_from_names" "$(get_track_matches_filter)"'
+    # List the flags that are only considered set because of the track name (--flags-from-names option)
+    # Some releases only label tracks in the track name, without setting the matching flag.
+    def inferred_flags:
+      . as $track |
+      (.properties.track_name // "" | ascii_downcase) as $name |
+      if $FlagsFromNames then
+        [
+          # The forced flag only applies to subtitles
+          (select(.type == "subtitles") | {flag: "forced", property: "forced_track", words: "forced"}),
+          {flag: "hearing_impaired", property: "flag_hearing_impaired", words: "sdh|hearing[ -]impaired"},
+          {flag: "visual_impaired", property: "flag_visual_impaired", words: "visually[ -]impaired|audio[ -]description|descriptive[ -]audio"},
+          {flag: "commentary", property: "flag_commentary", words: "commentary"}
+        ] |
+        map(. as $item |
+          select($track.properties[$item.property] != true and
+            # Whole words only, and not negated, e.g. "Non-Forced"
+            ($name | test("\\b(" + $item.words + ")\\b")) and
+            ($name | test("\\b(non|not|no|without)[ -]?(" + $item.words + ")\\b") | not)) |
+          .flag)
+      else [] end;
 
-    parse_to_rules($AudioRulesJSON) as $AudioRules |
-    parse_to_rules($SubsRulesJSON) as $SubsRules |
+    # Simplify an mkvmerge track into the format needed by track_matches
+    # The flag names must match those used in parse_language_codes_to_json
+    def simplify_track:
+      inferred_flags as $inferred |
+      { language: .properties.language,
+        name: .properties.track_name,
+        forced: (.properties.forced_track == true),
+        default: (.properties.default_track == true),
+        hearing_impaired: (.properties.flag_hearing_impaired == true),
+        visual_impaired: (.properties.flag_visual_impaired == true),
+        text_descriptions: (.properties.flag_text_descriptions == true),
+        original: (.properties.flag_original == true),
+        commentary: (.properties.flag_commentary == true)
+      } | reduce $inferred[] as $flag (.; .[$flag] = true);
 
     # Log chapter information
     if (.chapters[0].num_entries) then
-      .striptracks_log = "Info|Chapters: \(.chapters[].num_entries)"
+      .striptracks_log = "Info|Chapters: \(.chapters[0].num_entries)"
     else . end |
 
     # Process tracks
     reduce .tracks[] as $track (
-      # Create object to hold tracks and counters for each reduce iteration
+      # Create object to hold tracks for each reduce iteration, preserving the chapters log message
       # This is what will be output at the end of the reduce loop
-      {"tracks": [], "counters": {"audio": {"normal": {}, "forced": {}, "default": {}, "not_forced": {}, "not_default": {}}, "subtitles": {"normal": {}, "forced": {}, "default": {}, "not_forced": {}, "not_default": {}}}};
+      {striptracks_log, "tracks": []};
 
       # Set track language to "und" if null or empty
       # NOTE: The // operator cannot be used here because it checks for null or empty values, not blank strings
       (if ($track.properties.language == "" or $track.properties.language == null) then "und" else $track.properties.language end) as $track_lang |
 
-      # Initialize counters for each track type and language
-      (.counters[$track.type].normal[$track_lang] //= 0) |
-      if $track.properties.forced_track then (.counters[$track.type].forced[$track_lang] //= 0) else . end |
-      if $track.properties.default_track then (.counters[$track.type].default[$track_lang] //= 0) else . end |
-      if $track.properties.forced_track != true then (.counters[$track.type].not_forced[$track_lang] //= 0) else . end |
-      if $track.properties.default_track != true then (.counters[$track.type].not_default[$track_lang] //= 0) else . end |
-      .counters[$track.type] as $track_counters |
-      
+      # Tracks already kept, used to evaluate rule limits
+      (.tracks | map(select(.type == $track.type and .striptracks_keep) | simplify_track)) as $kept_tracks |
+
       # Add tracks one at a time to output object above
       .tracks += [
         $track |
-        .striptracks_debug_log = "Debug|Parsing track ID:\(.id) Type:\(.type) Name:\(.properties.track_name) Lang:\($track_lang) Codec:\(.codec) Default:\(.properties.default_track) Forced:\(.properties.forced_track)" |
+        .striptracks_debug_log = "Debug|Parsing track ID:\(.id) Type:\(.type) Name:\(.properties.track_name) Lang:\($track_lang) Codec:\(.codec)" +
+          # List all set flags, e.g. default_track, forced_track, flag_commentary
+          (.properties | to_entries | map(select(.value == true and (.key | test("^flag_|^(default|forced)_track$"))) | .key | sub("^flag_|_track$"; "")) | if length > 0 then " Flags:" + join(",") else "" end) +
+          (inferred_flags | if length > 0 then " Flags from name:" + join(",") else "" end) |
         # Use track language evaluation above
         .properties.language = $track_lang |
 
@@ -1945,62 +2013,31 @@ function process_mkvmerge_json {
         if .type == "video" then
           .striptracks_keep = true
         elif .type == "audio" or .type == "subtitles" then
-          .striptracks_log = "\(.id): \($track_lang) (\(.codec))\(if .properties.track_name then " \"" + .properties.track_name + "\"" else "" end)" |
+          .striptracks_log = "\(.id): \($track_lang) (\(.codec))\(if .properties.track_name then " \"" + .properties.track_name + "\"" else "" end)" +
+            (inferred_flags | if length > 0 then " (" + join(", ") + " from name)" else "" end) |
           # Same logic for both audio and subtitles
-          (if .type == "audio" then $AudioRules else $SubsRules end) as $currentRules |
-          if ($currentRules.languages["any"] == -1 or ($track_counters.normal | add) < $currentRules.languages["any"] or
-              $currentRules.languages[$track_lang] == -1 or $track_counters.normal[$track_lang] < $currentRules.languages[$track_lang]) then
-            .striptracks_keep = true
-          elif (.properties.forced_track and
-                ($currentRules.forced_languages["any"] == -1 or ($track_counters.forced | add) < $currentRules.forced_languages["any"] or
-                  $currentRules.forced_languages[$track_lang] == -1 or $track_counters.forced[$track_lang] < $currentRules.forced_languages[$track_lang])) then
+          (if .type == "audio" then $AudioRulesJSON else $SubsRulesJSON end) as $currentRules |
+          simplify_track as $simple_track |
+          # Find the first rule that matches this track and has not reached its limit
+          # NOTE: All kept tracks that match a rule count towards its limit, even if they were kept by a different rule
+          first(
+            ($currentRules[] | . as $rule |
+              select(($simple_track | track_matches($rule)) and
+                ($rule.limit == -1 or ($kept_tracks | map(select(track_matches($rule))) | length) < $rule.limit))),
+            null
+          ) as $matched_rule |
+          if $matched_rule then
             .striptracks_keep = true |
-            .striptracks_rule = "forced"
-          elif (.properties.forced_track != true and
-                ($currentRules.not_forced_languages["any"] == -1 or ($track_counters.not_forced | add) < $currentRules.not_forced_languages["any"] or
-                  $currentRules.not_forced_languages[$track_lang] == -1 or $track_counters.not_forced[$track_lang] < $currentRules.not_forced_languages[$track_lang])) then
-            .striptracks_keep = true |
-            .striptracks_rule = "not_forced"
-          elif (.properties.default_track and
-                ($currentRules.default_languages["any"] == -1 or ($track_counters.default | add) < $currentRules.default_languages["any"] or
-                  $currentRules.default_languages[$track_lang] == -1 or $track_counters.default[$track_lang] < $currentRules.default_languages[$track_lang])) then
-            .striptracks_keep = true |
-            .striptracks_rule = "default"
-          elif (.properties.default_track != true and
-                ($currentRules.not_default_languages["any"] == -1 or ($track_counters.not_default | add) < $currentRules.not_default_languages["any"] or
-                  $currentRules.not_default_languages[$track_lang] == -1 or $track_counters.not_default[$track_lang] < $currentRules.not_default_languages[$track_lang])) then
-            .striptracks_keep = true |
-            .striptracks_rule = "not_default"
+            # Describe modifiers for the log, e.g. "forced not_default"
+            .striptracks_rule = ($matched_rule.mods | map(to_entries[] | (if .value then "" else "not_" end) + .key) | join(" "))
           else . end |
           if .striptracks_keep then
-            .striptracks_log = "Info|Keeping \(if .striptracks_rule then .striptracks_rule + " " else "" end)\(.type) track " + .striptracks_log
+            .striptracks_log = "Info|Keeping \(if .striptracks_rule != "" then .striptracks_rule + " " else "" end)\(.type) track " + .striptracks_log
           else
             .striptracks_keep = false
           end
         else . end
-      ] | 
-      
-      # Increment counters for each track type and language
-      .counters[$track.type].normal[$track_lang] +=
-        if .tracks[-1].striptracks_keep then
-          1
-        else 0 end | 
-      .counters[$track.type].forced[$track_lang] +=
-        if ($track.properties.forced_track and .tracks[-1].striptracks_keep) then
-          1
-        else 0 end |
-      .counters[$track.type].default[$track_lang] +=
-        if ($track.properties.default_track and .tracks[-1].striptracks_keep) then
-          1
-        else 0 end |
-      .counters[$track.type].not_forced[$track_lang] +=
-        if ($track.properties.forced_track != true and .tracks[-1].striptracks_keep) then
-          1
-        else 0 end |
-      .counters[$track.type].not_default[$track_lang] +=
-        if ($track.properties.default_track != true and .tracks[-1].striptracks_keep) then
-          1
-        else 0 end
+      ]
     ) |
 
     # Ensure at least one audio track is kept
@@ -2025,7 +2062,7 @@ function process_mkvmerge_json {
     else . end |
 
     # Output simplified dataset
-    { striptracks_log, tracks: .tracks | map({ id, type, language: .properties.language, name: .properties.track_name, forced: .properties.forced_track, default: .properties.default_track, striptracks_debug_log, striptracks_log, striptracks_keep }) }
+    { striptracks_log, tracks: .tracks | map({ id, type } + simplify_track + { striptracks_debug_log, striptracks_log, striptracks_keep }) }
   ')
   [ $striptracks_debug -ge 1 ] && echo "Debug|Track processing returned ${#striptracks_json_processed} bytes." | log
   [ $striptracks_debug -ge 2 ] && echo "Track processing returned: $(echo "$striptracks_json_processed" | jq)" | awk '{print "Debug|"$0}' | log
@@ -2084,31 +2121,14 @@ function determine_track_order {
     subs_rules_json=$(parse_language_codes_to_json "$striptracks_subskeep" "subtitles")
 
     export striptracks_neworder=$(echo "$striptracks_json_processed" | jq -jcM --argjson AudioRulesJSON "$audio_rules_json" \
-      --argjson SubsRulesJSON "$subs_rules_json" '
+      --argjson SubsRulesJSON "$subs_rules_json" "$(get_track_matches_filter)"'
       # Reorder tracks function using parsed rules arrays
-      # Same cheating here as in process_mkvmerge_json function
-      def parsed_rules_list(arr): arr | map({lang, mods});
-
       def order_tracks(tracks; rulesArr; tracktype):
-        parsed_rules_list(rulesArr) as $rules |
-        reduce $rules[] as $rule (
+        reduce rulesArr[] as $rule (
           [];
           . as $orderedTracks |
           . += [tracks |
-          map(. as $track |
-            select(.type == tracktype and .striptracks_keep and
-              ($rule.lang | in({"any":0,($track.language):0})) and
-              (
-                ($rule.mods | length == 0) or
-                # Negative modifiers (e.g. -f, -d) must match too, so compare each modifier to the
-                # track flag instead of only looking for true. Multiple modifiers are combined with
-                # OR, matching the keep logic in process_mkvmerge_json.
-                any($rule.mods[];
-                  ( has("forced") and .forced == ($track.forced == true) ) or
-                  ( has("default") and .default == ($track.default == true) )
-                )
-              )
-            ) |
+          map(select(.type == tracktype and .striptracks_keep and track_matches($rule)) |
             .id as $id |
             if ([$id] | flatten | inside($orderedTracks | flatten)) then empty else $id end
           )]
@@ -2153,26 +2173,14 @@ function map_default_tracks {
     # or the parser will treat it as audio and add "mis" and "zxx" codes that we don't want for this logic
     rules_json=$(parse_language_codes_to_json "$currentcfg" "dummy")
 
-    # Use jq to find the track ID using case-insensitive substring match on track name, trying each rule until one matches
-    local track_id=$(echo "$striptracks_json_processed" | jq -crM --arg type "$tracktype" --argjson RulesJSON "$rules_json" '
+    # Use jq to find the track ID, trying each rule until one matches
+    local track_id=$(echo "$striptracks_json_processed" | jq -crM --arg type "$tracktype" --argjson RulesJSON "$rules_json" "$(get_track_matches_filter)"'
       . as $tracks |
       # Loop through rules and find the first track that matches each rule
       $RulesJSON |
       map(. as $rule |
         $tracks | .tracks |
-        map(. as $track |
-          (($rule.lang == "any" or $rule.lang == $track.language) as $lang_match |
-            ($rule.match == "" or (($track.name // "") | ascii_downcase | contains(($rule.match // "") | ascii_downcase))) as $name_match |
-            ($rule.mods as $mods | ($mods | map(select(.forced != null) | .forced) | first) as $forced_mod |
-              ($mods | map(select(.default != null) | .default) | first) as $default_mod |
-              ((if $forced_mod == true then $track.forced == true elif $forced_mod == false then $track.forced != true else true end)
-                and
-                (if $default_mod == true then $track.default == true elif $default_mod == false then $track.default != true else true end)
-              )
-            ) as $mod_match |
-            select($track.type == $type and $lang_match and $name_match and $mod_match and .striptracks_keep)
-          )
-        ) |
+        map(select(.type == $type and .striptracks_keep and track_matches($rule))) |
         .[0].id |
         # Exclude null matches
         select(length > 0)
