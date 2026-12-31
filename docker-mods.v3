@@ -5,12 +5,38 @@
 
 # Version 3
 # 2022-09-25 - Initial Release
-MOD_SCRIPT_VER="3.20261229"
+MOD_SCRIPT_VER="3.20261231"
 
 # Define custom folder paths
 SCRIPTS_DIR="/custom-cont-init.d"
 SERVICES_DIR="/custom-services.d"
-USER_BUNDLE_PATH='/etc/s6-overlay/s6-rc.d/user/contents.d'
+
+write_mod_info() {
+    local MSG=$*
+    echo -e "[mod-init] $MSG"
+}
+
+write_mod_error() {
+    local MSG=$*
+    echo -e "[mod-init] (ERROR) $MSG"
+}
+
+write_mod_debug() {
+    local MSG=$*
+    if [[ ${DOCKER_MODS_DEBUG,,} = "true" ]]; then echo -e "[mod-init] (DEBUG) $MSG"; fi
+}
+
+OVERLAY_VERSION=$(readlink /package/admin/s6-overlay | awk -F'-' '{print $3}')
+write_mod_debug "s6-overlay version: ${OVERLAY_VERSION}"
+if printf '%s\n' "${OVERLAY_VERSION}" "3.2.3.0" | sort -C -V; then
+    USER_BUNDLE_PATH='/etc/s6-overlay/s6-rc.d/user/contents.d'
+    MOVE_BUNDLE_PATH='/etc/s6-overlay/user-bundles.d/user/contents.d'
+    write_mod_debug "User bundle path: ${USER_BUNDLE_PATH}"
+else
+    USER_BUNDLE_PATH='/etc/s6-overlay/user-bundles.d/user/contents.d'
+    MOVE_BUNDLE_PATH='/etc/s6-overlay/s6-rc.d/user/contents.d'
+    write_mod_debug "User bundle path: ${USER_BUNDLE_PATH}"
+fi
 
 if [[ ${DOCKER_MODS_DEBUG_CURL,,} = "true" ]]; then
     CURL_NOISE_LEVEL="-vs"
@@ -66,9 +92,6 @@ echo "╔═══════════════════════�
 }
 
 process_custom_services() {
-    if [[ -d "/etc/s6-overlay/user-bundles.d" ]]; then
-        USER_BUNDLE_PATH='/etc/s6-overlay/user-bundles.d/user/contents.d'
-    fi
     # Remove all existing custom services before continuing to ensure
     # we aren't running anything the user may have removed
     if [[ -n "$(/bin/ls -A /etc/s6-overlay/s6-rc.d/custom-svc-* 2>/dev/null)" ]]; then
@@ -149,21 +172,6 @@ curl_check() {
                 jq
         fi
     fi
-}
-
-write_mod_info() {
-    local MSG=$*
-    echo -e "[mod-init] $MSG"
-}
-
-write_mod_error() {
-    local MSG=$*
-    echo -e "[mod-init] (ERROR) $MSG"
-}
-
-write_mod_debug() {
-    local MSG=$*
-    if [[ ${DOCKER_MODS_DEBUG,,} = "true" ]]; then echo -e "[mod-init] (DEBUG) $MSG"; fi
 }
 
 # Use different filtering depending on URL
@@ -460,17 +468,6 @@ run_mods() {
             write_mod_info "Installing ${DOCKER_MOD}"
             mkdir -p /tmp/mod
             tar xzf "/modcache/${FILENAME}.tar.xz" -C /tmp/mod
-            # Migrate any user bundles for s6 3.2.3.1+
-            if [[ -d "/etc/s6-overlay/user-bundles.d" ]]; then
-                write_mod_debug "New user bundle layout, migrating"
-                mkdir -p "/tmp/mod/etc/s6-overlay/user-bundles.d/"
-                if [[ -d "/tmp/mod/etc/s6-overlay/s6-rc.d/user" ]]; then
-                    mv -t "/tmp/mod/etc/s6-overlay/user-bundles.d/" "/tmp/mod/etc/s6-overlay/s6-rc.d/user"
-                fi
-                if [[ -d "/tmp/mod/etc/s6-overlay/s6-rc.d/user2" ]]; then
-                    mv -t "/tmp/mod/etc/s6-overlay/user-bundles.d/" "/tmp/mod/etc/s6-overlay/s6-rc.d/user2"
-                fi
-            fi
             # Rationalise fds
             if [[ ! -f "/tmp/mod/fd-static" ]]; then
                 while IFS= read -r -d '' FD; do
@@ -542,17 +539,6 @@ run_mods_local() {
                 write_mod_info "Installing ${DOCKER_MOD} from /mods/${DOCKER_MOD}/"
                 mkdir -p "/tmp/mod/${DOCKER_MOD}"
                 cp -R "/mods/${DOCKER_MOD}" "/tmp/mod/"
-                # Migrate any user bundles for s6 3.2.3.1+
-                if [[ -d "/etc/s6-overlay/user-bundles.d" ]]; then
-                    write_mod_debug "New user bundle layout, migrating"
-                    mkdir -p "/tmp/mod/${DOCKER_MOD}/etc/s6-overlay/user-bundles.d/"
-                    if [[ -d "/tmp/mod/${DOCKER_MOD}/etc/s6-overlay/s6-rc.d/user" ]]; then
-                        mv -t "/tmp/mod/${DOCKER_MOD}/etc/s6-overlay/user-bundles.d/" "/tmp/mod/${DOCKER_MOD}/etc/s6-overlay/s6-rc.d/user"
-                    fi
-                    if [[ -d "/tmp/mod/${DOCKER_MOD}/etc/s6-overlay/s6-rc.d/user2" ]]; then
-                        mv -t "/tmp/mod/${DOCKER_MOD}/etc/s6-overlay/user-bundles.d/" "/tmp/mod/${DOCKER_MOD}/etc/s6-overlay/s6-rc.d/user2"
-                    fi
-                fi
                 shopt -s dotglob
                 cp -R "/tmp/mod/${DOCKER_MOD}"/* /
                 shopt -u dotglob
@@ -620,6 +606,13 @@ if [[ -z ${LSIO_READ_ONLY_FS} ]] && [[ -z ${LSIO_NON_ROOT_USER} ]]; then
     elif [[ -n "${DOCKER_MODS+x}" ]]; then
         curl_check
         run_mods
+    fi
+
+    # Migrate user bundles
+    if [[ -d "${MOVE_BUNDLE_PATH}" ]]; then
+        write_mod_debug "Migrating user bundle layout"
+        cp -r "${MOVE_BUNDLE_PATH}"/* "${USER_BUNDLE_PATH}"
+        rm -rf "$(dirname "${MOVE_BUNDLE_PATH}")"
     fi
 elif [[ -n ${LSIO_READ_ONLY_FS} ]] && [[ -n ${LSIO_NON_ROOT_USER} ]]; then
 echo "╔═════════════════════════════════════════════════════════════════════════╗
